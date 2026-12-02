@@ -153,3 +153,16 @@ def test_a_collared_order_is_judged_by_the_sheets_limit():
     checks, _ = check_fills(sent_today([record]), [broker_order("1", sent[0]["request"], 0)], Decimal("32.02"))
     assert checks[0].expected_qty == 55 and not checks[0].ok and checks[0].sheet_price == Decimal("33.00")
     assert bought_qty(checks, 0) == 55
+
+
+def test_an_expiring_lot_netting_split_is_still_closed():
+    # 2026-12-01: the 56-share lot expired; netting sent it as 54 at the buy limit + $0.01 and 2 MOC.
+    lots = [{"buy_date": "2026-11-16", "qty": 56, "buy_price": "48.76", "tp": "49.37", "sl": None, "expiring": True},
+            {"buy_date": "2026-11-17", "qty": 55, "buy_price": "49.07", "tp": "49.69", "sl": None, "expiring": False}]
+    sheet = [{"구분": "매도 (만료)", "주문가": 42.68, "수량": 54},
+             {"구분": "매도 (MOC)", "주문가": 39.6, "수량": 2, "매수가": 48.76}]
+    outcomes = lot_outcomes(lots, sheet, [], Decimal("45.67"))
+    assert [(o.buy_date, o.qty, o.kind, o.pnl) for o in outcomes] == [("2026-11-16", 56, "만기", Decimal("-173.04"))]
+    sent = [{"order_id": "1", "request": req("sell", 54, "42.68")}, {"order_id": "2", "request": req("sell", 2, None, "moc")}]
+    checks, _ = check_fills(sent, [broker_order("1", sent[0]["request"], 54, "45.67"), broker_order("2", sent[1]["request"], 2, "45.67")], Decimal("45.67"))
+    assert bought_qty(checks, sum(o.qty for o in outcomes)) == 0

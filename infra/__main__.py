@@ -245,6 +245,9 @@ if DATA_REPO and DATA_TOKEN_ENV in TRADER_SECRET_ENVS:
     TRADER_STEPS["data"] = ("35 9 * * 1-5", ["data", "--account", DATA_ACCOUNT, "--push"], [
         *map(secret_env, TRADER_SECRET_ENVS), {"name": "DONGPA_DATA_REPO", "value": DATA_REPO},
     ], "600s")
+# The clock's call to run a job can fail before anything starts (2026-12-01: a 503 from Cloud Run,
+# no report that day). Only the read-only report is called again: orders and stop must never run twice.
+TRADER_CLOCK_RETRIES = {"report": {"retry_count": 3, "min_backoff_duration": "30s"}}
 for step, (schedule, args, envs, timeout, *zone) in TRADER_STEPS.items():
     job = gcp.cloudrunv2.Job(
         f"trader-{step}",
@@ -286,7 +289,7 @@ for step, (schedule, args, envs, timeout, *zone) in TRADER_STEPS.items():
         schedule=schedule,
         time_zone=zone[0] if zone else "America/New_York",
         attempt_deadline="60s",
-        retry_config={"retry_count": 0},
+        retry_config=TRADER_CLOCK_RETRIES.get(step, {"retry_count": 0}),
         http_target={
             "http_method": "POST",
             "uri": job.name.apply(

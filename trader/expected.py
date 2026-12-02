@@ -23,6 +23,7 @@ class Lot:
     buy_price: Decimal
     tp: Decimal | None
     sl: Decimal | None
+    expiring: bool = False  # the engine closes it at the next close whatever the price (max hold)
 
 
 @dataclass(frozen=True)
@@ -67,6 +68,11 @@ def expected_state(account_id: str, today: date | None = None) -> Expected:
     view = run_order_book_view(request)
     book = view["order_book"]
     state = book["state"]
+    # Netting can move an expiring lot's sell off its own row, so the sheet alone does not say which lots expire.
+    expiring = {
+        (str(row.get("매수일자") or ""), int(row.get("수량") or 0))
+        for row in book["holdings"]["rows"] if "만료" in str(row.get("상태") or "")
+    }
     lots = tuple(
         Lot(
             buy_date=str(row.get("매수일자") or ""),
@@ -74,6 +80,7 @@ def expected_state(account_id: str, today: date | None = None) -> Expected:
             buy_price=Decimal(str(row.get("매수체결가") or 0)),
             tp=_dec(row.get("TP목표가")),
             sl=_dec(row.get("SL목표가")),
+            expiring=(str(row.get("매수일자") or ""), int(row.get("매수수량") or 0)) in expiring,
         )
         for row in view["trade_log"]["rows"]
         if row.get("상태") != "완료"

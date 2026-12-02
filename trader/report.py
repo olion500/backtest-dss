@@ -124,7 +124,7 @@ def lot_outcomes(
         tp = _dec(lot.get("tp"))
         if (str(lot["buy_date"]), qty) in stop_keys:
             kind = "손절"
-        elif (buy, qty) in expiring:
+        elif lot.get("expiring") or (buy, qty) in expiring:  # the sheet row: records from before `expiring`
             kind = "만기"
         elif tp is not None and close >= tp:
             kind = "익절"
