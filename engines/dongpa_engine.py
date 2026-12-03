@@ -344,19 +344,24 @@ def net_fills(buy_qty: Decimal, buy_amt: Decimal, sell_qty: Decimal, sell_amt: D
     )
 
 
-def netting_floor_price(lots: list[dict], buy_limit: Decimal) -> Decimal | None:
+def netting_floor_price(lots: list[dict], buy_limit: Decimal, buy_qty: Decimal | None = None) -> Decimal | None:
     """Order-book netting floor: cheapest sell order at or below the buy limit, minus a cent.
 
     Mirrors ``apply_netting``: the sell sheet holds each lot's TP at or below the
     buy limit, and the order book anchors its spread ladder one cent under the
-    cheapest. A lot that expires today is an MOC sell, which needs no mirror buy.
+    cheapest one the base buy nets against. A lot that expires today is an MOC sell:
+    it needs no mirror buy and nets first, so when the expiring shares take the whole
+    base buy (``buy_qty``) no TP is netted and there is no floor (2026-12-02).
     """
     prices = []
+    expiring_qty = Decimal("0")
     for lot in lots:
         expiring = lot['max_hold'] > 0 and lot['days'] + 1 >= lot['max_hold']
-        if not expiring and lot['tp'] <= buy_limit:
+        if expiring:
+            expiring_qty += to_decimal(lot.get('qty', 0))
+        elif lot['tp'] <= buy_limit:
             prices.append(lot['tp'])
-    if not prices:
+    if not prices or (buy_qty is not None and expiring_qty >= buy_qty):
         return None
     return money(min(prices) - Decimal("0.01"))
 
@@ -800,7 +805,7 @@ def run_backtest(
                 if share_qty > Decimal("0"):
                     ref_price = buy_limit
                     if params.enable_netting:
-                        ref_price = netting_floor_price(lots, buy_limit) or buy_limit
+                        ref_price = netting_floor_price(lots, buy_limit, share_qty) or buy_limit
                     share_qty += spread_fill_qty(
                         exec_budget,
                         ref_price,

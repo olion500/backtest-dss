@@ -131,6 +131,14 @@ class TestNettingFloorPrice:
         # max_hold 0 means no expiry
         assert netting_floor_price([self._lot(99.0, days=50, max_hold=0)], Decimal("101")) == Decimal("98.99")
 
+    def test_no_floor_when_expiring_shares_take_the_whole_base_buy(self):
+        # 2026-12-02: 55 expiring shares (MOC) net first against a base buy of 51,
+        # so the 45.87 TP is not netted and the ladder stays under the buy limit
+        expiring = {**self._lot(49.69, days=6, max_hold=7), "qty": Decimal(55)}
+        lots = [expiring, {**self._lot(45.87), "qty": Decimal(43)}]
+        assert netting_floor_price(lots, Decimal("49.21"), Decimal(51)) is None
+        assert netting_floor_price(lots, Decimal("49.21"), Decimal(56)) == Decimal("45.86")
+
 
 def test_floor_bounds_the_ladder_instead_of_a_level_count():
     from engines.dongpa_engine import spread_ladder
